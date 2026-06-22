@@ -358,7 +358,11 @@ def fuel_efficiency_analysis(df):
     style_axes(fig, ax)
     fuel_order = df.groupby("fuelType_group")["combined_mpg"].median().sort_values(ascending=False).index
     box_data = [df[df["fuelType_group"] == ft]["combined_mpg"].dropna() for ft in fuel_order]
-    bp = ax.boxplot(box_data, labels=fuel_order, patch_artist=True)
+    bp = ax.boxplot(
+        box_data, labels=fuel_order, patch_artist=True,
+        flierprops=dict(marker="o", markersize=2.5, markerfacecolor=GOLD,
+                         markeredgecolor="none", alpha=0.15),
+    )
     for patch in bp["boxes"]:
         patch.set_facecolor(GOLD)
         patch.set_alpha(0.7)
@@ -436,7 +440,11 @@ def emissions_analysis(df):
     style_axes(fig, ax)
     cyl_order = sorted(sub["cylinders"].dropna().unique())
     box_data = [sub[sub["cylinders"] == c]["co2TailpipeGpm"].dropna() for c in cyl_order]
-    bp = ax.boxplot(box_data, labels=[int(c) for c in cyl_order], patch_artist=True)
+    bp = ax.boxplot(
+        box_data, labels=[int(c) for c in cyl_order], patch_artist=True,
+        flierprops=dict(marker="o", markersize=2.5, markerfacecolor=GOLD,
+                         markeredgecolor="none", alpha=0.15),
+    )
     for patch in bp["boxes"]:
         patch.set_facecolor(GOLD)
         patch.set_alpha(0.7)
@@ -531,18 +539,28 @@ def manufacturer_benchmarking(df):
     print("=" * 70)
 
     by_make_mpg = df.groupby("make")["combined_mpg"].mean().sort_values(ascending=False)
-    by_make_co2 = df.dropna(subset=["co2TailpipeGpm"]).groupby("make")["co2TailpipeGpm"].mean().sort_values()
+
+    # Several manufacturers are EV-only and genuinely average exactly 0
+    # g/mi tailpipe CO2 (Tesla, Rivian, Lucid, etc.) — that's correct data,
+    # not a bug, but a "lowest CO2" ranking dominated by ties at zero is
+    # not an informative chart. Split into combustion-only ranking (the
+    # actually interesting engineering comparison) plus a separate note
+    # on the EV-only makes.
+    co2_by_make = df.dropna(subset=["co2TailpipeGpm"]).groupby("make")["co2TailpipeGpm"].mean().sort_values()
+    ev_only_makes = co2_by_make[co2_by_make == 0].index.tolist()
+    combustion_co2 = co2_by_make[co2_by_make > 0]
 
     top10_mpg = by_make_mpg.head(10)
-    top10_co2 = by_make_co2.head(10)
+    top10_co2 = combustion_co2.head(10)
 
     print("\nTop 10 manufacturers by average fuel efficiency:\n", top10_mpg)
-    print("\nTop 10 manufacturers by lowest average CO2:\n", top10_co2)
+    print(f"\nEV-only manufacturers (0 g/mi tailpipe CO2, excluded from ranking below): {ev_only_makes}")
+    print("\nTop 10 manufacturers by lowest average CO2 (combustion vehicles only):\n", top10_co2)
 
     fig, axes = plt.subplots(1, 2, figsize=(13, 5.5))
     for ax, data, title, ylabel in [
         (axes[0], top10_mpg, "Top 10 Manufacturers — Avg Fuel Efficiency", "Combined MPG"),
-        (axes[1], top10_co2, "Top 10 Manufacturers — Lowest Avg CO2", "CO2 (g/mi)"),
+        (axes[1], top10_co2, "Top 10 Manufacturers — Lowest Avg CO2\n(combustion vehicles only)", "CO2 (g/mi)"),
     ]:
         style_axes(fig, ax)
         colors = [GOLD if m in GERMAN_MAKES else OFFWHITE for m in data.index]
@@ -573,7 +591,8 @@ def manufacturer_benchmarking(df):
     fig.savefig(os.path.join(OUTPUT_DIR, "efficiency_by_origin.png"), dpi=150, facecolor=NAVY)
     plt.close(fig)
 
-    return top10_mpg, top10_co2, origin_summary
+    return top10_mpg, top10_co2, origin_summary, ev_only_makes
+
 
 
 # ----------------------------------------------------------------------------
@@ -638,7 +657,7 @@ def main():
     top10, bottom10, yearly_mpg = fuel_efficiency_analysis(df)
     fuel_co2, yearly_co2 = emissions_analysis(df)
     corr_matrix, stat_results = correlation_analysis(df)
-    top10_mpg, top10_co2, origin_summary = manufacturer_benchmarking(df)
+    top10_mpg, top10_co2, origin_summary, ev_only_makes = manufacturer_benchmarking(df)
     model, r2, rmse = predictive_model(df)
 
     print("\n" + "=" * 70)
